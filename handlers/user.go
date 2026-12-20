@@ -10,6 +10,10 @@ import (
 	"github.com/golang-jwt/jwt/v4"
 )
 
+// JWTSecret is the key used to sign tokens; it must match the key the
+// auth middleware verifies with (set from the configuration in main).
+var JWTSecret string
+
 func Login(c *gin.Context) {
 	var req struct {
 		Username string `json:"username"`
@@ -32,7 +36,7 @@ func Login(c *gin.Context) {
 		"role": user.Role,
 		"exp":  time.Now().Add(time.Hour * 24).Unix(),
 	})
-	tokenString, err := token.SignedString([]byte("your_secret_key"))
+	tokenString, err := token.SignedString([]byte(JWTSecret))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate token"})
 		return

@@ -49,6 +49,8 @@ func main() {
 		log.Fatalf("Error connecting to database: %v", err)
 	}
 
+	handlers.JWTSecret = cfg.JwtSecret
+
 	// Initialize Gin
 	r := gin.Default()
 
