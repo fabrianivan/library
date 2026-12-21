@@ -1,24 +1,50 @@
 package models
 
 import (
+	"database/sql"
 	"errors"
 	"time"
 )
 
 type Transaction struct {
-	ID         int       `json:"id"`
-	UserID     int       `json:"user_id"`
-	BookID     int       `json:"book_id"`
-	BorrowDate time.Time `json:"borrow_date"`
-	ReturnDate time.Time `json:"return_date,omitempty"`
+	ID         int        `json:"id"`
+	UserID     int        `json:"user_id"`
+	BookID     int        `json:"book_id"`
+	BorrowDate time.Time  `json:"borrow_date"`
+	ReturnDate *time.Time `json:"return_date,omitempty"`
 }
 
-// BorrowBook records a transaction for borrowing a book
+// BorrowBook records a transaction for borrowing a book and takes one
+// copy out of the available stock, failing when none is available.
 func BorrowBook(userID, bookID int) error {
-	_, err := db.Exec(`
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`
+        UPDATE books 
+        SET available_stock = available_stock - 1 
+        WHERE id = ? AND available_stock > 0`, bookID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return errors.New("book not found or not available")
+	}
+
+	_, err = tx.Exec(`
         INSERT INTO transactions (user_id, book_id, borrow_date) 
         VALUES (?, ?, NOW())`, userID, bookID)
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ReturnBook updates the transaction to mark a book as returned and updates the stock
@@ -60,8 +86,12 @@ func GetAllTransactions() ([]Transaction, error) {
 	var transactions []Transaction
 	for rows.Next() {
 		var t Transaction
-		if err := rows.Scan(&t.ID, &t.UserID, &t.BookID, &t.BorrowDate, &t.ReturnDate); err != nil {
+		var returnDate sql.NullTime
+		if err := rows.Scan(&t.ID, &t.UserID, &t.BookID, &t.BorrowDate, &returnDate); err != nil {
 			return nil, err
+		}
+		if returnDate.Valid {
+			t.ReturnDate = &returnDate.Time
 		}
 		transactions = append(transactions, t)
 	}
